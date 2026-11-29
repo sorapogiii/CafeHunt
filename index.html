@@ -393,6 +393,8 @@ a.attr:hover{text-decoration:underline}
 .gpop{width:250px;font:14px/1.5 "Plus Jakarta Sans",system-ui,sans-serif;color:#2c1d22}
 .gpop .media{aspect-ratio:16/8;margin:0;border-radius:12px}.gpop .cbody{padding:10px 2px 4px}.gpop .btn{min-height:40px;font-size:14px;width:100%;margin-top:8px;color:#fff}
 .gcount{color:var(--muted);font-weight:500;margin-left:2px}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88)}}
+:root[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88)}
 /* keyframes */
 @keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
 @keyframes rise{from{opacity:0;transform:translateY(22px)}}
@@ -707,7 +709,6 @@ a.attr:hover{text-decoration:underline}
    <h3>Preferences</h3>
    <div class="field"><label for="pname">Display name</label><input id="pname" maxlength="40" placeholder="e.g. Bea"></div>
    <div class="field"><label>Location</label><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span id="ploc"></span><button type="button" class="btn press" id="pgps">Re-detect my location</button></div></div>
-   <div class="field"><label for="pkey">Google Maps API key (optional)</label><input id="pkey" autocomplete="off" spellcheck="false" placeholder="Paste your key to turn on Google Maps, photos and ratings"><p class="muted" style="font-size:13.5px;margin:6px 0 0" id="pkeynote"></p></div>
    <div class="field"><label for="prad">Default search radius</label><select id="prad"><option value="1">1 km</option><option value="2">2 km</option><option value="5">5 km</option><option value="10">10 km</option></select></div>
    <div><button class="btn pri press" type="submit">Save preferences</button></div>
   </form>
@@ -722,9 +723,9 @@ a.attr:hover{text-decoration:underline}
    <div><a class="logo" href="#home" style="font-size:24px">Kape<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#f27a2a"/><path d="M9 13h12v4a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z" fill="#fff"/></svg>Hunt</a><p>Find the café that fits your mood, wherever you are.</p></div>
    <div><h4>Explore</h4><a href="#explore">Cafés nearby</a><a href="#vibes-sec">Find your vibe</a><a href="#brew">Brew guide</a></div>
    <div><h4>You</h4><a href="#favorites">Favorites</a><a href="#hop">Café hop</a><a href="#profile">Profile</a></div>
-   <div><h4>Data</h4><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a><a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO maps</a></div>
+   <div><h4>Data</h4><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a><a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a></div>
   </div>
-  <div class="fbot"><span>© 2026 KapeHunt</span><span>Café data from Google Maps, or © OpenStreetMap contributors when Google is not set up. Your own ratings stay in this browser.</span></div>
+  <div class="fbot"><span>© 2026 KapeHunt</span><span>Café data and maps © OpenStreetMap contributors. Your own ratings stay in this browser.</span></div>
  </div>
 </footer>
 
@@ -812,7 +813,12 @@ function toCafe(e){const t=e.tags||{};if(!t.name)return null;const lat=e.lat??e.
  return{id,type:e.type,osm:e.id,name:t.name,lat,lon,oh,am,brand:t.brand||'',addr:[street,city].filter(Boolean).join(', '),
   desc:t.description||(bits[0][0].toUpperCase()+bits[0].slice(1)+(bits.length>1?' · '+bits.slice(1).join(' · '):'')),
   website:t.website||t['contact:website']||'',phone:t.phone||t['contact:phone']||'',ts:e.timestamp?Date.parse(e.timestamp):0,
-  detail:Object.keys(t).length,p:PALS[hash(id)%PALS.length]}}
+  detail:Object.keys(t).length,photos:osmPhotos(t),p:PALS[hash(id)%PALS.length]}}
+function osmPhotos(t){const out=[];const wc=t.wikimedia_commons||'';
+ if(/^File:/i.test(wc))out.push({url:'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(wc.replace(/^File:/i,''))+'?width=800',by:'Wikimedia Commons',byUri:'https://commons.wikimedia.org/wiki/'+encodeURIComponent(wc)});
+ const im=t.image||'';if(/^https?:\/\/.+\.(jpe?g|png|webp)(\?.*)?$/i.test(im))out.push({url:im,by:'OpenStreetMap contributor',byUri:im});
+ else if(/^File:/i.test(im)||/commons\.wikimedia\.org\/wiki\/File:/i.test(im)){const f=im.replace(/^.*File:/i,'');out.push({url:'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(f)+'?width=800',by:'Wikimedia Commons',byUri:'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(f)})}
+ return out.slice(0,3)}
 const cache={};
 async function fetchOSM(rm){const q=`[out:json][timeout:25];(node["amenity"="cafe"](around:${rm},${S.pos.lat},${S.pos.lon});way["amenity"="cafe"](around:${rm},${S.pos.lat},${S.pos.lon}););out center meta 400;`;
  for(const url of OVERPASS){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});if(!r.ok)throw 0;const j=await r.json();return j.elements.map(toCafe).filter(Boolean)}catch(e){}}return null}
@@ -948,7 +954,7 @@ function renderExplore(loading){
  if(loading){$('#list').innerHTML=Array.from({length:Math.min(Math.max(r.length,2),6)},skel).join('');skT=setTimeout(fill,220)}else fill();
  $('#reset')&&($('#reset').hidden=!S.f.size&&!S.vibe&&!S.q)}
 function emptyState(){const canWiden=S.radius<10;return `<div class="empty"><svg viewBox="0 0 120 90" aria-hidden="true"><ellipse cx="60" cy="80" rx="40" ry="6" fill="var(--line)"/><path d="M30 34h52v18a24 24 0 0 1-24 24h-4a24 24 0 0 1-24-24z" fill="var(--surface2)" stroke="var(--muted)" stroke-width="3"/><path d="M82 40h6a9 9 0 0 1 0 18h-6" fill="none" stroke="var(--muted)" stroke-width="3"/><path d="M46 52h.01M66 52h.01" stroke="var(--muted)" stroke-width="5" stroke-linecap="round"/><path d="M48 64q8-6 16 0" fill="none" stroke="var(--muted)" stroke-width="3" stroke-linecap="round"/></svg>
- <h3>${S.cafes.length?'No cafés match that yet':'No cafés mapped this close'}</h3><p>${S.q?`Nothing for “${esc(S.q)}” here. `:''}Try fewer filters or a bigger radius, or search another place.</p>
+ <h3>${S.cafes.length?'No cafés match that yet':'No cafés mapped this close'}</h3><p>${S.cafes.length&&(S.f.size||S.vibe||S.q)?`We found ${S.cafes.filter(c=>dist(c)<=S.radius).length} cafés nearby, but ${[S.q?`the search “${esc(S.q)}”`:'',S.vibe?`the “${esc(VIBES.find(v=>v.id===S.vibe).name)}” mood`:'',S.f.size?`the ${[...S.f].map(k=>(FILTERS.find(x=>x[0]===k)||['',k])[1]).join(', ')} filter${S.f.size>1?'s':''}`:''].filter(Boolean).join(' and ')} ${S.f.has('top')||S.f.has('cheap')?'(Highest Rated and Affordable only show cafés you have rated or priced) ':''}hid them.`:'Try a bigger radius or search another place.'}</p>
  <div class="btns">${S.q?`<button class="btn press" data-act="clearq">Clear search</button>`:''}${S.f.size||S.vibe?`<button class="btn press" data-act="resetf">Reset filters</button>`:''}${canWiden?`<button class="btn pri press" data-act="widen">Search within ${S.radius<5?5:10} km</button>`:''}</div></div>`}
 $('#list').addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
  if(k==='clearq'){setQ('');renderExplore(true)}if(k==='resetf'){S.f.clear();S.vibe=null;syncVibeTiles();renderChips();renderExplore(true)}
@@ -998,8 +1004,7 @@ async function initGoogle(){const m=await google.maps.importLibrary('maps'),mk=a
  info=new GL.InfoWindow({maxWidth:280});map.addListener('idle',onMoved);GM=true;GP=true}
 function initLeaflet(){if(!window.L){$('#mapcanvas').innerHTML='<div class="empty" style="margin:20px">The map couldn’t load. Check your internet connection and reload.</div>';return}
  map=L.map('mapcanvas',{zoomControl:false,attributionControl:true}).setView([MAPSTART.lat,MAPSTART.lon],MAPSTART.zoom);
- const dark=matchMedia('(prefers-color-scheme: dark)').matches;
- L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark?'dark_all':'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`,{maxZoom:20,subdomains:'abcd',attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'}).addTo(map);
+ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
  map.on('moveend',onMoved);new ResizeObserver(()=>map.invalidateSize()).observe($('#map'))}
 async function initMap(){const k=gKey();if(k){try{await loadGoogle(k);await initGoogle();return}catch(e){console.warn('Google Maps failed',e);GM=false;GP=false;toast('Google Maps couldn’t load with this key, so we’re using OpenStreetMap')}}initLeaflet()}
 function fallbackOSM(msg){GM=false;GP=false;markers={};meMk=null;circle=null;routeLine=null;info=null;map=null;$('#mapcanvas').innerHTML='';
@@ -1204,12 +1209,12 @@ window.addEventListener('hashchange',route);
 function renderFavs(){const f=Object.values(S.fav).map(x=>byId[x.id]||restoreFav(x));f.forEach(c=>{if(!byId[c.id])byId[c.id]=c});f.sort((a,b)=>dist(a)-dist(b));
  $('#favsub').textContent=f.length?`${f.length} saved café${f.length>1?'s':''}, closest first.`:'Cafés you save show up here.';
  $('#favgrid').innerHTML=f.length?f.map(c=>card(c)).join(''):`<div class="empty"><svg viewBox="0 0 120 90" aria-hidden="true"><path d="M60 78S24 56 18 36a17 17 0 0 1 42-10 17 17 0 0 1 42 10c-6 20-42 42-42 42z" fill="var(--surface2)" stroke="var(--muted)" stroke-width="3"/></svg><h3>No favorites yet</h3><p>Tap the heart on any café to save it for later.</p><div class="btns"><a class="btn pri press" href="#explore">Explore cafés</a></div></div>`}
-function renderProfile(){$('#hello').textContent=S.name?`Hi, ${S.name}`:'Your profile';$('#pname').value=S.name;$('#prad').value=String(S.radius);$('#pkey').value=LS.get('gkey','');$('#pkeynote').textContent=GOOGLE_KEY?'A key is set in the code, so this field is not used.':GP?'Google Maps is on.':gKey()?'A key is saved, but Google Maps did not load with it. Check the key and that the APIs are enabled.':'No key yet: the site uses free OpenStreetMap data.';
+function renderProfile(){$('#hello').textContent=S.name?`Hi, ${S.name}`:'Your profile';$('#pname').value=S.name;$('#prad').value=String(S.radius);
  $('#ploc').textContent=S.pos?S.pos.label+(S.pos.src==='gps'?' (detected automatically)':' (picked by you)'):'Not detected yet';
  const open=S.cafes.filter(c=>status(c).on&&dist(c)<=S.radius).length,rated=Object.values(S.notes).filter(n=>n.r).length;
  $('#stats').innerHTML=`<div><b>${Object.keys(S.fav).length}</b><span>Saved cafés</span></div><div><b>${rated}</b><span>Cafés you rated</span></div><div><b>${open}</b><span>Open within ${S.radius} km</span></div>`;
  $('#prec').innerHTML=S.recent.length?S.recent.map(r=>`<li><button class="link" data-rq="${esc(r)}">${esc(r)}</button><span class="muted" style="font-size:13px">Search again</span></li>`).join(''):'<li class="muted">No searches yet.</li>'}
-$('#pform').addEventListener('submit',e=>{e.preventDefault();const nk=$('#pkey').value.trim();if(nk!==LS.get('gkey','')){LS.set('gkey',nk);toast(nk?'Key saved. Reloading with Google Maps…':'Key removed. Reloading…');setTimeout(()=>location.reload(),1200)}S.name=$('#pname').value.trim();LS.set('name',S.name);const r=+$('#prad').value;LS.set('radius',r);if(r!==S.radius)setRadius(r);renderProfile();toast('Preferences saved')});
+$('#pform').addEventListener('submit',e=>{e.preventDefault();S.name=$('#pname').value.trim();LS.set('name',S.name);const r=+$('#prad').value;LS.set('radius',r);if(r!==S.radius)setRadius(r);renderProfile();toast('Preferences saved')});
 $('#pgps').onclick=()=>{locate(true);setTimeout(renderProfile,1500)};
 $('#prec').addEventListener('click',e=>{const b=e.target.closest('[data-rq]');if(b){location.hash='explore';setTimeout(()=>runQuery(b.dataset.rq),30)}});
 $('#clrrec').onclick=()=>{S.recent=[];LS.set('recent',[]);renderProfile();toast('Recent searches cleared')};
