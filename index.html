@@ -1091,7 +1091,7 @@ async function gGeocode(q){try{const {Geocoder}=await google.maps.importLibrary(
  const {results}=await new Geocoder().geocode({address:q,bounds:b});return results.slice(0,5).map(r=>{const parts=r.formatted_address.split(', ');return{lat:r.geometry.location.lat(),lon:r.geometry.location.lng(),short:parts.slice(0,2).join(', '),long:parts.slice(2,5).join(', ')}})}catch(e){return null}}
 async function gReverse(lat,lon){try{const {Geocoder}=await google.maps.importLibrary('geocoding');const {results}=await new Geocoder().geocode({location:{lat,lng:lon}});
  const comp=t=>{for(const r of results)for(const a of r.address_components)if(a.types.includes(t))return a.long_name;return''};
- const lbl=[comp('neighborhood')||comp('sublocality_level_1')||comp('sublocality')||comp('route'),comp('locality')||comp('administrative_area_level_2')].filter(Boolean).join(', ');
+ S.city=comp('locality')||comp('administrative_area_level_2')||S.city||'';const lbl=[comp('neighborhood')||comp('sublocality_level_1')||comp('sublocality')||comp('route'),comp('locality')||comp('administrative_area_level_2')].filter(Boolean).join(', ');
  if(lbl&&S.pos&&Math.abs(S.pos.lat-lat)<1e-6){S.pos.label=(S.pos.src==='gps'?'Near ':'')+lbl;$('#loclbl').textContent=S.pos.label;renderHero()}return !!lbl}catch(e){return false}}
 
 /* ---------- location ---------- */
@@ -1114,7 +1114,7 @@ function locate(user){
    if(S.pos){toast(m);return}noLocation(m)},
   {enableHighAccuracy:false,timeout:10000,maximumAge:300000})}
 async function reverse(lat,lon){if(GM&&await gReverse(lat,lon))return;try{const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=${lat}&lon=${lon}`,{headers:{'Accept-Language':'en'}});const j=await r.json();const a=j.address||{};
- const lbl=[a.neighbourhood||a.suburb||a.quarter||a.village||a.road,a.city||a.town||a.municipality||a.county].filter(Boolean).slice(0,2).join(', ');if(lbl&&S.pos&&Math.abs(S.pos.lat-lat)<1e-6){S.pos.label=(S.pos.src==='gps'?'Near ':'')+lbl;$('#loclbl').textContent=S.pos.label;renderHero()}}catch(e){}}
+ S.city=a.city||a.town||a.municipality||a.county||S.city||'';const lbl=[a.neighbourhood||a.suburb||a.quarter||a.village||a.road,a.city||a.town||a.municipality||a.county].filter(Boolean).slice(0,2).join(', ');if(lbl&&S.pos&&Math.abs(S.pos.lat-lat)<1e-6){S.pos.label=(S.pos.src==='gps'?'Near ':'')+lbl;$('#loclbl').textContent=S.pos.label;renderHero()}}catch(e){}}
 function renderLocMenu(){const prev=LS.get('places',[]);$('#locmenu').innerHTML=`<button role="menuitem" data-gps><span>${ic('locate','width:18px;height:18px')} My current location</span>${S.pos?.src==='gps'?'<small>Current</small>':''}</button>`+(prev.length?'<div class="muted" style="font-size:13px;padding:8px 12px 2px">Optional: places you searched</div>':'')+
  prev.map((p,i)=>`<button role="menuitem" data-place="${i}"><span>${esc(p.label)}</span>${S.pos&&p.label===S.pos.label?'<small>Current</small>':''}</button>`).join('')+`<div class="muted" style="font-size:13px;padding:8px 12px">Optional: type a city or neighborhood in search to look somewhere else.</div>`}
 $('#locbtn').addEventListener('click',e=>{e.stopPropagation();const m=$('#locmenu'),on=!m.classList.contains('show');renderLocMenu();m.classList.toggle('show',on);$('#locbtn').setAttribute('aria-expanded',on)});
@@ -1178,19 +1178,23 @@ function renderHero(){const near=S.cafes.filter(c=>dist(c)<=S.radius).sort((a,b)
  const sp=$('#spot');
  if(!top){sp.innerHTML=`<div class="spot-copy"><span class="script">Nearest pick</span><h2>${S.status==='noloc'?'Turn on location to meet your nearest café':S.status==='error'?'Café map didn’t respond':S.status==='ready'?'No cafés found nearby':'Finding your nearest café…'}</h2><p>${S.status==='ready'?'Try a bigger radius or search another place.':'Your closest open café will show up here.'}</p><div class="row"><a class="btn pri press" href="#explore">Go to the finder <svg class="i arr"><use href="#i-arrow"/></svg></a></div></div><div class="spot-art"><div class="plate">${art({name:'',p:PALS[0],am:[]},2)}</div></div>`;renderHop();return}
  const st=status(top);
- sp.innerHTML=`<div class="spot-copy"><span class="script">Nearest pick</span><h2>${esc(top.name)}</h2><p>${esc(top.desc)}</p><div class="meta">${rateHTML(top)}<span>${fmtD(dist(top))} away</span>${st.known?`<span class="st ${st.on?'on':'off'}">${st.txt}${st.more?' · '+st.more:''}</span>`:''}</div><div class="row"><button class="btn pri press" data-open="${top.id}">Quick view <svg class="i arr"><use href="#i-arrow"/></svg></button><a class="btn press" href="${dirURL(top)}" target="_blank" rel="noopener"><svg class="i"><use href="#i-route"/></svg>Get Directions</a></div></div>
+ sp.innerHTML=`<div class="spot-copy"><span class="script">Nearest pick</span><h2>${esc(top.name)}</h2><p>${esc(top.desc)}</p><div class="meta">${rateHTML(top)}<span>${fmtD(dist(top))} away</span>${st.known?`<span class="st ${st.on?'on':'off'}">${st.txt}${st.more?' · '+st.more:''}</span>`:''}</div><div class="row"><button class="btn pri press" data-open="${top.id}">Quick view <svg class="i arr"><use href="#i-arrow"/></svg></button><a class="btn press" href="${dirURL(top)}" target="_blank" rel="noopener" data-go="${top.id}"><svg class="i"><use href="#i-route"/></svg>Get Directions</a></div></div>
  <div class="spot-art"><div class="plate">${top.photos&&top.photos.length?pic(top,0,{noAttr:1}):art(top,2)}</div><div class="sb"><div class="float"><svg viewBox="0 0 40 52"><use href="#bean"/></svg></div></div>${st.on?'<div class="tagc"><i></i>Open now</div>':''}</div>`;
  renderHop()}
 function renderHop(){const f=Object.values(S.fav).map(x=>byId[x.id]||restoreFav(x)).sort((a,b)=>dist(a)-dist(b)).slice(0,3);
  $('#hopstops').innerHTML=f.length?f.map((c,i)=>`<span><b>${i+1}</b>${esc(c.name)}</span>`).join(''):'<span>No saved cafés yet</span>';
  if(!f.length){$('#hopbtns').innerHTML=`<a class="btn pri press" href="#explore">Save a few cafés first <svg class="i arr"><use href="#i-arrow"/></svg></a>`;return}
  const last=f[f.length-1],wp=f.slice(0,-1).map(c=>c.lat+','+c.lon).join('|');
- const url=`https://www.google.com/maps/dir/?api=1${S.pos?`&origin=${S.pos.lat},${S.pos.lon}`:''}&destination=${last.lat},${last.lon}${wp?'&waypoints='+encodeURIComponent(wp):''}&travelmode=walking`;
+ const url=`https://www.google.com/maps/dir/?api=1${originParam()}&destination=${last.lat},${last.lon}${wp?'&waypoints='+encodeURIComponent(wp):''}&travelmode=walking`;
  $('#hopbtns').innerHTML=`<a class="btn pri press" href="${url}" target="_blank" rel="noopener">Open route in Google Maps <svg class="i arr"><use href="#i-arrow"/></svg></a><a class="btn ghost press" href="#favorites">Edit favorites</a>`}
 
 /* ---------- preview modal ---------- */
 const scrim=$('#scrim'),sheet=$('#sheet');let lastFocus=null,galIdx=0;
-const dirURL=c=>`https://www.google.com/maps/dir/?api=1${S.pos?`&origin=${S.pos.lat},${S.pos.lon}`:''}&destination=${c.lat},${c.lon}`;
+/* Google Maps directions: the exact café coordinates (Google can match a café name to the wrong branch),
+   and no start point so Google uses the person's real current location, unless they picked another spot on CafeHunt */
+function placeText(c){if(c.src==='google'&&c.addr)return c.name+', '+c.addr;const area=c.addr&&/,/.test(c.addr)?c.addr:[c.addr,S.city].filter(Boolean).join(', ');return area?c.name+', '+area:c.name}
+function originParam(){return S.pos&&S.pos.src!=='gps'?`&origin=${S.pos.lat},${S.pos.lon}`:''}
+const dirURL=c=>`https://www.google.com/maps/dir/?api=1${originParam()}&destination=${c.lat},${c.lon}`;
 function openPreview(id,full=false){const c=byId[id]||(S.fav[id]&&restoreFav(S.fav[id]));if(!c)return;byId[id]=c;lastFocus=document.activeElement;const st=status(c),fav=!!S.fav[id],n=note(id),today=new Date().getDay();
  mapClose();sheet.className='sheet'+(full?' full':'');
  const hours=c.oh?.week?[1,2,3,4,5,6,0].map(d=>`<li class="${d===today?'today':''}"><span>${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d]}${d===today?' (today)':''}</span><span>${c.oh.week[d]===null?'—':c.oh.week[d].length?c.oh.week[d].map(([o,x])=>fmtT(o)+' – '+fmtT(x)).join(', '):'Closed'}</span></li>`).join(''):c.oh?.always?'<li><span>Every day</span><span>24 hours</span></li>':c.oh?`<li><span>${esc(c.oh.raw)}</span></li>`:'<li><span class="muted">Not listed on the map</span></li>';
@@ -1233,6 +1237,9 @@ scrim.addEventListener('click',e=>{if(e.target===scrim||e.target.closest('[data-
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&scrim.classList.contains('show'))closePreview();
  if(e.key==='Tab'&&scrim.classList.contains('show')){const f=[...sheet.querySelectorAll('button,a[href],[tabindex="0"]')];if(!f.length)return;const a=f[0],z=f[f.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}}});
 
+/* explain the Google Maps label before it opens */
+document.addEventListener('click',e=>{const a=e.target.closest('a[href^="https://www.google.com/maps/dir"]');if(!a)return;const c=byId[a.dataset.dir||a.dataset.go];
+ setTimeout(()=>toast(c?`Opening Google Maps. The red pin is ${c.name}'s exact spot, even if Google labels it with a nearby building's name.`:'Opening your café hop route in Google Maps. Each stop is pinned at the café\'s exact spot.'),c&&a.dataset.dir?2600:0)});
 /* ---------- toast ---------- */
 function toast(msg,action){const t=document.createElement('div');t.className='toast';t.innerHTML=`<span>${esc(msg)}</span>${action?`<button>${esc(action.label)}</button>`:''}`;
  const kill=()=>{t.classList.add('out');setTimeout(()=>t.remove(),200)};if(action)t.querySelector('button').onclick=()=>{kill();action.fn()};
