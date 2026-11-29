@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KapeHunt – Cafés near you</title>
+<link rel="preconnect" href="https://overpass-api.de" crossorigin>
+<link rel="preconnect" href="https://overpass.kumi.systems" crossorigin>
+<link rel="preconnect" href="https://overpass.private.coffee" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Allura&family=Gilda+Display&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -395,6 +398,12 @@ a.attr:hover{text-decoration:underline}
 .gcount{color:var(--muted);font-weight:500;margin-left:2px}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88)}}
 :root[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88)}
+.mewrap{width:44px;height:44px;display:grid;place-items:center;cursor:grab;touch-action:none}
+.mewrap:active{cursor:grabbing}
+.mewrap:hover .me,.leaflet-marker-dragging .me{transform:scale(1.25);box-shadow:0 0 0 8px rgb(47 143 232/.25)}
+.mewrap .me{transition:transform .2s var(--spring)}
+.maphint{position:absolute;left:12px;bottom:28px;z-index:600;background:var(--plum);color:#fff;border-radius:12px;padding:8px 12px;font-size:13.5px;font-weight:600;box-shadow:var(--shadow-up);max-width:calc(100% - 80px);animation:rise .4s var(--ease) both;pointer-events:none}
+.maphint[hidden]{display:none}
 /* keyframes */
 @keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
 @keyframes rise{from{opacity:0;transform:translateY(22px)}}
@@ -596,6 +605,7 @@ a.attr:hover{text-decoration:underline}
     <div class="mapcol">
      <div class="map" id="map" aria-label="Map of cafés near you">
       <div id="mapcanvas"></div>
+      <div class="maphint" id="maphint" hidden>Tip: drag the blue dot to search cafés anywhere</div>
       <button id="here" class="press" hidden><svg class="i" style="width:16px;height:16px"><use href="#i-search"/></svg>Search this area</button>
       <div class="mctl">
        <button class="press" id="zin" aria-label="Zoom in">+</button>
@@ -750,7 +760,7 @@ const MAP_ID='DEMO_MAP_ID'; // Google's demo Map ID; replace with your own Map I
 let GM=false,GP=false; // GM: Google map in use; GP: Google Places data in use
 const gKey=()=>(GOOGLE_KEY||LS.get('gkey','')||'').trim();
 const MAPSTART={lat:12.88,lon:121.77,zoom:5}; // whole-country view until your location is found
-const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 const AM={wifi:'Free Wi-Fi',outdoor:'Outdoor seating',aircon:'Air-conditioned',pets:'Pet-friendly',late:'Open late',wheel:'Wheelchair access',takeaway:'Takeaway',card:'Accepts cards'};
 const PALS=[['#c98a5a','#7a3e1d','#6b4126'],['#ecebe6','#1d1d1d','#c8b69e'],['#b9d4a8','#3f6b3a','#8a6440'],['#9fb7c9','#2c4a63','#a77a52'],['#f5d27a','#b5531f','#9a6a3a'],['#dcdad4','#30302e','#b89a78'],['#a9cf96','#2f5d34','#7a5434'],['#d8a77d','#8a3b22','#5c3a22'],['#f2c4c0','#c0566a','#e3c7a6'],['#e3c99b','#6d4a2a','#8d6238'],['#f4b99b','#b4462f','#8f6a4a'],['#d39b6a','#7c4120','#6a4529']];
 const VIBES=[
@@ -812,7 +822,7 @@ function toCafe(e){const t=e.tags||{};if(!t.name)return null;const lat=e.lat??e.
  const bits=[t.cuisine?t.cuisine.split(';')[0].replace(/_/g,' '):'Café',street?'on '+t['addr:street']:'',am.includes('wifi')?'Wi-Fi':'',am.includes('outdoor')?'outdoor seats':''].filter(Boolean);
  return{id,type:e.type,osm:e.id,name:t.name,lat,lon,oh,am,brand:t.brand||'',addr:[street,city].filter(Boolean).join(', '),
   desc:t.description||(bits[0][0].toUpperCase()+bits[0].slice(1)+(bits.length>1?' · '+bits.slice(1).join(' · '):'')),
-  website:t.website||t['contact:website']||'',phone:t.phone||t['contact:phone']||'',ts:e.timestamp?Date.parse(e.timestamp):0,
+  website:t.website||t['contact:website']||'',phone:t.phone||t['contact:phone']||'',ts:0,rid:e.type==='node'?e.id:e.id/4,
   detail:Object.keys(t).length,photos:osmPhotos(t),p:PALS[hash(id)%PALS.length]}}
 function osmPhotos(t){const out=[];const wc=t.wikimedia_commons||'';
  if(/^File:/i.test(wc))out.push({url:'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(wc.replace(/^File:/i,''))+'?width=800',by:'Wikimedia Commons',byUri:'https://commons.wikimedia.org/wiki/'+encodeURIComponent(wc)});
@@ -820,8 +830,18 @@ function osmPhotos(t){const out=[];const wc=t.wikimedia_commons||'';
  else if(/^File:/i.test(im)||/commons\.wikimedia\.org\/wiki\/File:/i.test(im)){const f=im.replace(/^.*File:/i,'');out.push({url:'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(f)+'?width=800',by:'Wikimedia Commons',byUri:'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(f)})}
  return out.slice(0,3)}
 const cache={};
-async function fetchOSM(rm){const q=`[out:json][timeout:25];(node["amenity"="cafe"](around:${rm},${S.pos.lat},${S.pos.lon});way["amenity"="cafe"](around:${rm},${S.pos.lat},${S.pos.lon}););out center meta 400;`;
- for(const url of OVERPASS){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});if(!r.ok)throw 0;const j=await r.json();return j.elements.map(toCafe).filter(Boolean)}catch(e){}}return null}
+/* remember the last few searched areas on this device so repeat visits show cafés instantly */
+function savedAreas(){return LS.get('areas',[])}
+function saveArea(rm,els,c0){try{const slim=els.filter(e=>e.tags&&e.tags.name).map(e=>({type:e.type,id:e.id,lat:e.lat,lon:e.lon,center:e.center,tags:e.tags}));
+ const a=[{lat:c0.lat,lon:c0.lon,rm,t:Date.now(),els:slim},...savedAreas().filter(x=>hav(x.lat,x.lon,c0.lat,c0.lon)>.3||x.rm>rm)].slice(0,3);LS.set('areas',a)}catch(e){}}
+function findArea(rm){const now=Date.now();return savedAreas().find(x=>now-x.t<6*36e5&&x.rm>=rm&&hav(x.lat,x.lon,S.pos.lat,S.pos.lon)*1000+rm<=x.rm+150)}
+function findMem(rm){for(const k in cache){const[c,r]=k.slice(1).split('|');const[la,lo]=c.split(',').map(Number);if(k[0]===(GP?'g':'o')&&+r>=rm&&hav(la,lo,S.pos.lat,S.pos.lon)*1000+rm<=+r+150)return cache[k]}return null}
+async function fetchOSM(rm){const c0={lat:S.pos.lat,lon:S.pos.lon};const q=`[out:json][timeout:15];nwr["amenity"="cafe"](around:${rm},${S.pos.lat.toFixed(5)},${S.pos.lon.toFixed(5)});out center tags 300;`;
+ /* ask every free server at once, use the first good answer, give up after 25 seconds */
+ const ctrls=OVERPASS.map(()=>new AbortController()),timer=setTimeout(()=>ctrls.forEach(c=>c.abort()),25000);
+ try{const els=await Promise.any(OVERPASS.map(async(url,i)=>{const r=await fetch(url,{method:'POST',signal:ctrls[i].signal,headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});if(!r.ok)throw new Error(r.status);const j=await r.json();if(!j||!Array.isArray(j.elements))throw new Error('bad');return j.elements}));
+  ctrls.forEach(c=>c.abort());saveArea(rm,els,c0);return els.map(toCafe).filter(Boolean)}
+ catch(e){return null}finally{clearTimeout(timer)}}
 /* Google Places (New): one Nearby Search per location/radius, 20 closest cafés */
 const GFIELDS=['id','displayName','location','formattedAddress','rating','userRatingCount','priceLevel','regularOpeningHours','photos','googleMapsURI','websiteURI','nationalPhoneNumber','editorialSummary','outdoorSeating','allowsDogs','takeout','businessStatus'];
 async function fetchGoogle(rm){const {Place,SearchNearbyRankPreference}=await google.maps.importLibrary('places');
@@ -849,13 +869,16 @@ function mergeOSM(gl,ol){let ch=false;const words=n=>n.toLowerCase().replace(/[^
  for(const g of gl){const gw=words(g.name);const m=ol.find(o=>{const d=hav(g.lat,g.lon,o.lat,o.lon);return d<.08&&(words(o.name).some(w=>gw.includes(w))||d<.015)});
   if(m){for(const k of ['wifi','aircon','wheel','card'])if(m.am.includes(k)&&!g.am.includes(k)){g.am.push(k);ch=true}if(!g.oh&&m.oh){g.oh=m.oh;ch=true}g.osmRef=m.type+'/'+m.osm}}
  return ch}
-async function fetchCafes(){if(!S.pos)return;const rm=Math.min(S.radius,10)*1000,key=(GP?'g':'o')+S.pos.lat.toFixed(3)+','+S.pos.lon.toFixed(3)+','+rm;
- S.status='loading';renderExplore();
- if(cache[key]){useCafes(cache[key]);return}
- if(GP){try{const list=await fetchGoogle(rm);cache[key]=list;useCafes(list);fetchOSM(Math.min(rm,3000)).then(o=>{if(o&&mergeOSM(list,o)&&S.cafes===list){renderExplore();renderRails()}}).catch(()=>{});return}
+let reqId=0,slowT=null;
+async function fetchCafes(){if(!S.pos)return;const rm=Math.min(S.radius,10)*1000,key=(GP?'g':'o')+S.pos.lat.toFixed(3)+','+S.pos.lon.toFixed(3)+'|'+rm,my=++reqId;
+ S.status='loading';S.slow=false;clearTimeout(slowT);slowT=setTimeout(()=>{if(my===reqId&&S.status==='loading'){S.slow=true;renderExplore()}},8000);renderExplore();
+ const mem=cache[key]||findMem(rm);if(mem){clearTimeout(slowT);useCafes(mem);return}
+ if(!GP){const sv=findArea(rm);if(sv){clearTimeout(slowT);const list=sv.els.map(toCafe).filter(Boolean);cache[key]=list;useCafes(list);
+  if(Date.now()-sv.t>30*6e4)fetchOSM(rm).then(o=>{if(o&&my===reqId){cache[key]=o;useCafes(o)}});return}}
+ if(GP){try{const list=await fetchGoogle(rm);if(my!==reqId)return;clearTimeout(slowT);cache[key]=list;useCafes(list);fetchOSM(Math.min(rm,3000)).then(o=>{if(o&&mergeOSM(list,o)&&S.cafes===list){renderExplore();renderRails()}}).catch(()=>{});return}
   catch(e){console.warn('Google Places failed',e);GP=false;setSrc();toast('Google café search isn’t available for this key, so showing OpenStreetMap cafés')}}
- const o=await fetchOSM(rm);if(o){cache[key]=o;useCafes(o);return}
- S.status='error';S.cafes=[];renderExplore();renderRails()}
+ const o=await fetchOSM(rm);if(my!==reqId)return;clearTimeout(slowT);if(o){cache[key]=o;useCafes(o);return}
+ S.status='error';S.cafes=[];renderExplore();renderRails();renderHero()}
 function setSrc(){const el=$('#srcnote');if(el)el.textContent=GP?'Live café data, photos and ratings from Google Maps.':'Live café data from OpenStreetMap.'}
 function useCafes(list){if(!list.length&&S.radius<10&&!S.widened){S.radius=S.radius<5?5:10;S.autoR=true;$('#radius').value=String(S.radius);drawRadius();fitRadius();fetchCafes();return}
  if(S.autoR){S.autoR=false;S.widened=true;if(list.length)toast(`No cafés very close, so we searched within ${S.radius} km`)}
@@ -944,9 +967,9 @@ $('#chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!
 /* ---------- explore list ---------- */
 let skT;
 function renderExplore(loading){
- if(S.status==='locating'||S.status==='loading'){$('#count').textContent=S.status==='locating'?'Finding your location…':'Finding cafés near you…';$('#list').innerHTML=Array.from({length:4},skel).join('');return}
+ if(S.status==='locating'||S.status==='loading'){$('#count').textContent=S.status==='locating'?'Finding your location…':S.slow?'Still searching…':'Finding cafés near you…';$('#list').innerHTML=(S.slow?`<div class="empty"><h3>Still looking for cafés</h3><p>The free café map server is busy right now. We’ll keep trying for a few more seconds.</p></div>`:'')+Array.from({length:4},skel).join('');return}
  if(S.status==='noloc'){$('#count').textContent='Turn on location to find cafés';$('#list').innerHTML=`<div class="empty"><svg viewBox="0 0 120 90" aria-hidden="true"><path d="M60 82S32 56 32 36a28 28 0 0 1 56 0c0 20-28 46-28 46z" fill="var(--surface2)" stroke="var(--muted)" stroke-width="3"/><circle cx="60" cy="36" r="9" fill="var(--muted)"/></svg><h3>We need your location</h3><p>${esc($('#locnote').textContent)}</p><div class="btns"><button class="btn pri press" data-act="locate">Try again</button><button class="btn press" data-act="searchplace">Search a place instead</button></div></div>`;renderMarkers([]);return}
- if(S.status==='error'){$('#count').textContent='Couldn’t load cafés';$('#list').innerHTML=`<div class="empty"><h3>We couldn’t reach the café map</h3><p>Check your internet connection, then try again.</p><div class="btns"><button class="btn pri press" data-act="retry">Try again</button></div></div>`;renderMarkers([]);return}
+ if(S.status==='error'){$('#count').textContent='Couldn’t load cafés';$('#list').innerHTML=`<div class="empty"><h3>The café map didn’t respond</h3><p>The free café map server is busy or your internet connection dropped, so no cafés could be loaded. This is not the same as having no cafés nearby. Please try again in a moment.</p><div class="btns"><button class="btn pri press" data-act="retry">Try again</button><button class="btn press" data-act="searchplace">Search a place instead</button></div></div>`;renderMarkers([]);return}
  const r=results(),lbl='within '+S.radius+' km';
  $('#count').textContent=r.length?`${r.length} café${r.length>1?'s':''} ${lbl}${S.q?` for “${S.q}”`:''}`:'No cafés found';
  const fill=()=>{$('#list').innerHTML=r.length?r.slice(0,120).map(c=>card(c)).join(''):emptyState();renderMarkers(r)};
@@ -954,8 +977,8 @@ function renderExplore(loading){
  if(loading){$('#list').innerHTML=Array.from({length:Math.min(Math.max(r.length,2),6)},skel).join('');skT=setTimeout(fill,220)}else fill();
  $('#reset')&&($('#reset').hidden=!S.f.size&&!S.vibe&&!S.q)}
 function emptyState(){const canWiden=S.radius<10;return `<div class="empty"><svg viewBox="0 0 120 90" aria-hidden="true"><ellipse cx="60" cy="80" rx="40" ry="6" fill="var(--line)"/><path d="M30 34h52v18a24 24 0 0 1-24 24h-4a24 24 0 0 1-24-24z" fill="var(--surface2)" stroke="var(--muted)" stroke-width="3"/><path d="M82 40h6a9 9 0 0 1 0 18h-6" fill="none" stroke="var(--muted)" stroke-width="3"/><path d="M46 52h.01M66 52h.01" stroke="var(--muted)" stroke-width="5" stroke-linecap="round"/><path d="M48 64q8-6 16 0" fill="none" stroke="var(--muted)" stroke-width="3" stroke-linecap="round"/></svg>
- <h3>${S.cafes.length?'No cafés match that yet':'No cafés mapped this close'}</h3><p>${S.cafes.length&&(S.f.size||S.vibe||S.q)?`We found ${S.cafes.filter(c=>dist(c)<=S.radius).length} cafés nearby, but ${[S.q?`the search “${esc(S.q)}”`:'',S.vibe?`the “${esc(VIBES.find(v=>v.id===S.vibe).name)}” mood`:'',S.f.size?`the ${[...S.f].map(k=>(FILTERS.find(x=>x[0]===k)||['',k])[1]).join(', ')} filter${S.f.size>1?'s':''}`:''].filter(Boolean).join(' and ')} ${S.f.has('top')||S.f.has('cheap')?'(Highest Rated and Affordable only show cafés you have rated or priced) ':''}hid them.`:'Try a bigger radius or search another place.'}</p>
- <div class="btns">${S.q?`<button class="btn press" data-act="clearq">Clear search</button>`:''}${S.f.size||S.vibe?`<button class="btn press" data-act="resetf">Reset filters</button>`:''}${canWiden?`<button class="btn pri press" data-act="widen">Search within ${S.radius<5?5:10} km</button>`:''}</div></div>`}
+ <h3>${S.cafes.length?'No cafés match that yet':`No cafés found within ${S.radius} km`}</h3><p>${!S.cafes.length?`We searched around ${esc(!S.pos||/^Your location$/.test(S.pos.label)?'your location':S.pos.label.replace(/^Near /,''))} and found no cafés on the map${S.radius<10?' this close':', even after widening the search to 10 km'}.`+(S.radius>=10?' Try searching a nearby town or city instead.':''):''}${S.cafes.length&&(S.f.size||S.vibe||S.q)?`We found ${S.cafes.filter(c=>dist(c)<=S.radius).length} cafés nearby, but ${[S.q?`the search “${esc(S.q)}”`:'',S.vibe?`the “${esc(VIBES.find(v=>v.id===S.vibe).name)}” mood`:'',S.f.size?`the ${[...S.f].map(k=>(FILTERS.find(x=>x[0]===k)||['',k])[1]).join(', ')} filter${S.f.size>1?'s':''}`:''].filter(Boolean).join(' and ')} ${S.f.has('top')||S.f.has('cheap')?'(Highest Rated and Affordable only show cafés you have rated or priced) ':''}hid them.`:S.cafes.length?'Try a bigger radius or search another place.':''}</p>
+ <div class="btns">${S.q?`<button class="btn press" data-act="clearq">Clear search</button>`:''}${S.f.size||S.vibe?`<button class="btn press" data-act="resetf">Reset filters</button>`:''}${canWiden?`<button class="btn pri press" data-act="widen">Search within ${S.radius<5?5:10} km</button>`:''}${!S.cafes.length&&!canWiden?`<button class="btn pri press" data-act="searchplace">Search a place</button><button class="btn press" data-act="retry">Try again</button>`:''}</div></div>`}
 $('#list').addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
  if(k==='clearq'){setQ('');renderExplore(true)}if(k==='resetf'){S.f.clear();S.vibe=null;syncVibeTiles();renderChips();renderExplore(true)}
  if(k==='widen')setRadius(S.radius<5?5:10);if(k==='locate')locate(true);if(k==='searchplace'){qi.focus();qi.placeholder='Type a city or neighborhood';}if(k==='retry')fetchCafes()});
@@ -1010,10 +1033,15 @@ async function initMap(){const k=gKey();if(k){try{await loadGoogle(k);await init
 function fallbackOSM(msg){GM=false;GP=false;markers={};meMk=null;circle=null;routeLine=null;info=null;map=null;$('#mapcanvas').innerHTML='';
  for(const k in cache)delete cache[k];initLeaflet();setSrc();if(S.pos){drawMe();fitRadius();fetchCafes()}toast(msg)}
 /* ---- drawing ---- */
+function meEl(){const w=document.createElement('div');w.className='mewrap';w.title='Drag to search another spot';w.innerHTML='<div class="me"></div>';return w}
+function pinMoved(lat,lon){LS.set('hinted',1);$('#maphint')&&($('#maphint').hidden=true);setPos({lat,lon,label:'Pinned spot',src:'pin'});reverse(lat,lon);toast('Searching for cafés around the pinned spot')}
 function drawMe(){if(!map||!S.pos)return;const ll=LL(S.pos.lat,S.pos.lon);
- if(GM){if(!meMk){const d=document.createElement('div');d.className='me';meMk=new GL.Adv({map,position:ll,content:d,zIndex:1})}else meMk.position=ll}
- else{if(!meMk)meMk=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[20,20],iconAnchor:[10,10]}),interactive:false,keyboard:false}).addTo(map);else meMk.setLatLng(ll)}
- drawRadius()}
+ if(GM){if(!meMk){meMk=new GL.Adv({map,position:ll,content:meEl(),zIndex:5,gmpDraggable:true,title:'Drag to search another spot'});
+   meMk.addListener('dragend',()=>{const p=meMk.position;const lat=typeof p.lat==='function'?p.lat():p.lat,lng=typeof p.lng==='function'?p.lng():p.lng;pinMoved(lat,lng)})}else meMk.position=ll}
+ else{if(!meMk){meMk=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="mewrap"><div class="me"></div></div>',iconSize:[44,44],iconAnchor:[22,22]}),draggable:true,autoPan:true,zIndexOffset:1500,title:'Drag to search another spot',keyboard:true}).addTo(map);
+   meMk.on('drag',e=>{circle&&circle.setLatLng(e.target.getLatLng())});meMk.on('dragend',e=>{const p=e.target.getLatLng();pinMoved(p.lat,p.lng)})}
+  else meMk.setLatLng(ll)}
+ drawRadius();const h=$('#maphint');if(h&&!LS.get('hinted',0))h.hidden=false}
 function drawRadius(){if(!map||!S.pos)return;const ll=LL(S.pos.lat,S.pos.lon),r=S.radius*1000;
  if(GM){if(!circle)circle=new GL.Circle({map,center:ll,radius:r,strokeColor:'#2f8fe8',strokeOpacity:.7,strokeWeight:2,fillColor:'#2f8fe8',fillOpacity:.05,clickable:false});else{circle.setCenter(ll);circle.setRadius(r)}}
  else{if(!circle)circle=L.circle(ll,{radius:r,color:'#2f8fe8',weight:2,dashArray:'6 8',fillOpacity:.05,interactive:false}).addTo(map);else{circle.setLatLng(ll);circle.setRadius(r)}}}
@@ -1056,7 +1084,7 @@ async function gReverse(lat,lon){try{const {Geocoder}=await google.maps.importLi
 
 /* ---------- location ---------- */
 function setPos(p,refetch=true){S.pos=p;S.widened=false;$('#loclbl').textContent=p.label;
- $('#locnote').textContent=p.src==='gps'?'Detected automatically':'Showing a place you picked. Tap the chip to go back to your location';
+ $('#locnote').textContent=p.src==='gps'?'Detected automatically':p.src==='pin'?'Showing a spot you pinned on the map. Tap the chip to go back to your location':'Showing a place you picked. Tap the chip to go back to your location';
  clearRoute();if(map){mapClose();drawMe();fitRadius();$('#here').hidden=true}
  if(refetch)fetchCafes()}
 let watchId=null;
@@ -1072,7 +1100,7 @@ function locate(user){
   if(watchId==null)watchId=navigator.geolocation.watchPosition(g2=>gotFix(g2,false),()=>{},{enableHighAccuracy:true,maximumAge:30000})},
   err=>{const m=err.code===1?'Location is blocked. Allow it in your browser’s address bar, then tap Try again.':'Couldn’t detect your location. Tap Try again.';
    if(S.pos){toast(m);return}noLocation(m)},
-  {enableHighAccuracy:true,timeout:15000,maximumAge:60000})}
+  {enableHighAccuracy:false,timeout:10000,maximumAge:300000})}
 async function reverse(lat,lon){if(GM&&await gReverse(lat,lon))return;try{const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=${lat}&lon=${lon}`,{headers:{'Accept-Language':'en'}});const j=await r.json();const a=j.address||{};
  const lbl=[a.neighbourhood||a.suburb||a.quarter||a.village||a.road,a.city||a.town||a.municipality||a.county].filter(Boolean).slice(0,2).join(', ');if(lbl&&S.pos&&Math.abs(S.pos.lat-lat)<1e-6){S.pos.label=(S.pos.src==='gps'?'Near ':'')+lbl;$('#loclbl').textContent=S.pos.label;renderHero()}}catch(e){}}
 function renderLocMenu(){const prev=LS.get('places',[]);$('#locmenu').innerHTML=`<button role="menuitem" data-gps><span>${ic('locate','width:18px;height:18px')} My current location</span>${S.pos?.src==='gps'?'<small>Current</small>':''}</button>`+(prev.length?'<div class="muted" style="font-size:13px;padding:8px 12px 2px">Optional: places you searched</div>':'')+
@@ -1126,17 +1154,17 @@ function renderVibes(){$('#vibes').innerHTML=VIBES.map(v=>{const n=S.cafes.filte
 function syncVibeTiles(){$$('.vibe-t').forEach(t=>t.setAttribute('aria-pressed',t.dataset.vibe===S.vibe))}
 $('#vibes').addEventListener('click',e=>{const b=e.target.closest('[data-vibe]');if(!b)return;S.vibe=S.vibe===b.dataset.vibe?null:b.dataset.vibe;syncVibeTiles();renderChips();renderExplore(true);if(S.vibe){jump();toast('Showing '+VIBES.find(v=>v.id===S.vibe).name.toLowerCase())}});
 function railFill(id,list,empty){$('#'+id).innerHTML=list.length?list.map(c=>card(c,{isNew:id==='recent'&&Date.now()-c.ts<60*864e5})).join(''):`<div class="muted" style="padding:20px 4px">${empty}</div>`}
-function renderRails(){if(S.status==='noloc'){['pop','study','recent'].forEach(id=>$('#'+id).innerHTML='<div class="muted" style="padding:20px 4px">Turn on location to see cafés near you.</div>');return}if(S.status!=='ready'){['pop','study','recent'].forEach(id=>$('#'+id).innerHTML=Array.from({length:4},skel).join(''));return}
+function renderRails(){if(S.status==='error'){['pop','study','recent'].forEach(id=>$('#'+id).innerHTML='<div class="muted" style="padding:20px 4px">Cafés couldn’t be loaded. Use Try again in the Nearby section.</div>');return}if(S.status==='noloc'){['pop','study','recent'].forEach(id=>$('#'+id).innerHTML='<div class="muted" style="padding:20px 4px">Turn on location to see cafés near you.</div>');return}if(S.status!=='ready'){['pop','study','recent'].forEach(id=>$('#'+id).innerHTML=Array.from({length:4},skel).join(''));return}
  const near=S.cafes.filter(c=>dist(c)<=Math.max(S.radius,3));
  railFill('pop',[...near].sort((a,b)=>((note(b.id).r||0)*20+b.detail-dist(b)*2)-((note(a.id).r||0)*20+a.detail-dist(a)*2)).slice(0,10),'No cafés mapped nearby yet.');
  $('#popsub').textContent='Your top-rated first, then the best-documented cafés near '+(S.pos?.label||'you').replace(/^Near /,'')+'.';
  railFill('study',near.filter(c=>VIBES[2].test(c)).sort((a,b)=>dist(a)-dist(b)).slice(0,10),'No cafés with Wi-Fi listed nearby. Try a bigger radius.');
- railFill('recent',[...near].sort((a,b)=>b.ts-a.ts).slice(0,10),'Nothing new nearby.')}
+ railFill('recent',[...near].sort((a,b)=>(b.rid||0)-(a.rid||0)).slice(0,10),'Nothing new nearby.')}
 $$('.arrows').forEach(a=>a.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const r=$('#'+a.dataset.rail);r.scrollBy({left:+b.dataset.d*(r.clientWidth*.8),behavior:'smooth'})}));
 function renderHero(){const near=S.cafes.filter(c=>dist(c)<=S.radius).sort((a,b)=>dist(a)-dist(b)),top=near.find(c=>status(c).on)||near[0],openN=near.filter(c=>status(c).on).length;
- $('#herostat').innerHTML=S.status==='ready'?`<div><b>${near.length}</b><span>cafés within ${S.radius} km</span></div><div><b>${openN}</b><span>open right now</span></div><div><b>${near[0]?fmtD(dist(near[0])):'–'}</b><span>to the closest</span></div>`:S.status==='noloc'?'':`<div><b>…</b><span>finding cafés near you</span></div>`;
+ $('#herostat').innerHTML=S.status==='ready'?`<div><b>${near.length}</b><span>cafés within ${S.radius} km</span></div><div><b>${openN}</b><span>open right now</span></div><div><b>${near[0]?fmtD(dist(near[0])):'–'}</b><span>to the closest</span></div>`:S.status==='noloc'||S.status==='error'?'':`<div><b>…</b><span>finding cafés near you</span></div>`;
  const sp=$('#spot');
- if(!top){sp.innerHTML=`<div class="spot-copy"><span class="script">Nearest pick</span><h2>${S.status==='noloc'?'Turn on location to meet your nearest café':S.status==='ready'?'No cafés mapped this close':'Finding your nearest café…'}</h2><p>${S.status==='ready'?'Try a bigger radius or search another place.':'Your closest open café will show up here.'}</p><div class="row"><a class="btn pri press" href="#explore">Go to the finder <svg class="i arr"><use href="#i-arrow"/></svg></a></div></div><div class="spot-art"><div class="plate">${art({name:'',p:PALS[0],am:[]},2)}</div></div>`;renderHop();return}
+ if(!top){sp.innerHTML=`<div class="spot-copy"><span class="script">Nearest pick</span><h2>${S.status==='noloc'?'Turn on location to meet your nearest café':S.status==='error'?'Café map didn’t respond':S.status==='ready'?'No cafés found nearby':'Finding your nearest café…'}</h2><p>${S.status==='ready'?'Try a bigger radius or search another place.':'Your closest open café will show up here.'}</p><div class="row"><a class="btn pri press" href="#explore">Go to the finder <svg class="i arr"><use href="#i-arrow"/></svg></a></div></div><div class="spot-art"><div class="plate">${art({name:'',p:PALS[0],am:[]},2)}</div></div>`;renderHop();return}
  const st=status(top);
  sp.innerHTML=`<div class="spot-copy"><span class="script">Nearest pick</span><h2>${esc(top.name)}</h2><p>${esc(top.desc)}</p><div class="meta">${rateHTML(top)}<span>${fmtD(dist(top))} away</span>${st.known?`<span class="st ${st.on?'on':'off'}">${st.txt}${st.more?' · '+st.more:''}</span>`:''}</div><div class="row"><button class="btn pri press" data-open="${top.id}">Quick view <svg class="i arr"><use href="#i-arrow"/></svg></button><a class="btn press" href="${dirURL(top)}" target="_blank" rel="noopener"><svg class="i"><use href="#i-route"/></svg>Get Directions</a></div></div>
  <div class="spot-art"><div class="plate">${top.photos&&top.photos.length?pic(top,0,{noAttr:1}):art(top,2)}</div><div class="sb"><div class="float"><svg viewBox="0 0 40 52"><use href="#bean"/></svg></div></div>${st.on?'<div class="tagc"><i></i>Open now</div>':''}</div>`;
@@ -1219,7 +1247,7 @@ $('#pgps').onclick=()=>{locate(true);setTimeout(renderProfile,1500)};
 $('#prec').addEventListener('click',e=>{const b=e.target.closest('[data-rq]');if(b){location.hash='explore';setTimeout(()=>runQuery(b.dataset.rq),30)}});
 $('#clrrec').onclick=()=>{S.recent=[];LS.set('recent',[]);renderProfile();toast('Recent searches cleared')};
 let wipeArm=0;$('#wipe').onclick=e=>{if(Date.now()-wipeArm>3000){wipeArm=Date.now();e.currentTarget.textContent='Tap again to confirm';setTimeout(()=>{$('#wipe').textContent='Reset all saved data'},3000);return}
- ['fav','recent','name','pos','radius','notes','places','gkey'].forEach(k=>{try{localStorage.removeItem('khl_'+k)}catch(x){}});S.fav={};S.notes={};S.recent=[];S.name='';updateFavCount();$('#wipe').textContent='Reset all saved data';renderProfile();renderExplore();toast('All saved data cleared')};
+ ['fav','recent','name','pos','radius','notes','places','gkey','areas'].forEach(k=>{try{localStorage.removeItem('khl_'+k)}catch(x){}});S.fav={};S.notes={};S.recent=[];S.name='';updateFavCount();$('#wipe').textContent='Reset all saved data';renderProfile();renderExplore();toast('All saved data cleared')};
 
 
 /* ---------- brew guide ---------- */
