@@ -407,8 +407,12 @@ a.attr:hover{text-decoration:underline}
 .mewrap:active{cursor:grabbing}
 .mewrap:hover .me,.leaflet-marker-dragging .me{transform:scale(1.25);box-shadow:0 0 0 8px rgb(47 143 232/.25)}
 .mewrap .me{transition:transform .2s var(--spring)}
+.pinned .me{background:#bf520f;animation:none;box-shadow:0 0 0 4px rgb(242 122 42/.3)}
 .maphint{position:absolute;left:12px;bottom:28px;z-index:600;background:var(--plum);color:#fff;border-radius:12px;padding:8px 12px;font-size:13.5px;font-weight:600;box-shadow:var(--shadow-up);max-width:calc(100% - 80px);animation:rise .4s var(--ease) both;pointer-events:none}
 .maphint[hidden]{display:none}
+.youdot{display:flex;align-items:center;gap:4px;pointer-events:none}
+.youdot i{width:16px;height:16px;border-radius:50%;background:#2f8fe8;border:3px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.4);flex:none}
+.youdot span{background:#fff;color:#1d4f86;font:700 11px "Plus Jakarta Sans",sans-serif;padding:1px 6px;border-radius:999px;box-shadow:0 1px 3px rgb(0 0 0/.3)}
 /* keyframes */
 @keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
 @keyframes rise{from{opacity:0;transform:translateY(22px)}}
@@ -1045,6 +1049,12 @@ async function initMap(){const k=gKey();if(k){try{await loadGoogle(k);await init
 function fallbackOSM(msg){GM=false;GP=false;markers={};meMk=null;circle=null;routeLine=null;info=null;map=null;$('#mapcanvas').innerHTML='';
  for(const k in cache)delete cache[k];initLeaflet();setSrc();if(S.pos){drawMe();fitRadius();fetchCafes()}toast(msg)}
 /* ---- drawing ---- */
+let gpsMk=null;
+function drawGps(){if(!map)return;const show=S.gps&&S.pos&&S.pos.src!=='gps';
+ if(!show){if(gpsMk){GM?gpsMk.map=null:gpsMk.remove();gpsMk=null}return}
+ const ll=LL(S.gps.lat,S.gps.lon);
+ if(GM){if(!gpsMk){const d=document.createElement('div');d.className='youdot';d.innerHTML='<i></i><span>You</span>';gpsMk=new GL.Adv({map,position:ll,content:d,zIndex:4})}else gpsMk.position=ll}
+ else{if(!gpsMk)gpsMk=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="youdot"><i></i><span>You</span></div>',iconSize:[60,22],iconAnchor:[8,11]}),interactive:false,keyboard:false,zIndexOffset:1200}).addTo(map);else gpsMk.setLatLng(ll)}}
 function meEl(){const w=document.createElement('div');w.className='mewrap';w.title='Drag to search another spot';w.innerHTML='<div class="me"></div>';return w}
 function pinMoved(lat,lon){LS.set('hinted',1);$('#maphint')&&($('#maphint').hidden=true);setPos({lat,lon,label:'Pinned spot',src:'pin'});reverse(lat,lon);toast('Searching for cafés around the pinned spot')}
 function drawMe(){if(!map||!S.pos)return;const ll=LL(S.pos.lat,S.pos.lon);
@@ -1053,7 +1063,7 @@ function drawMe(){if(!map||!S.pos)return;const ll=LL(S.pos.lat,S.pos.lon);
  else{if(!meMk){meMk=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="mewrap"><div class="me"></div></div>',iconSize:[44,44],iconAnchor:[22,22]}),draggable:true,autoPan:true,zIndexOffset:1500,title:'Drag to search another spot',keyboard:true}).addTo(map);
    meMk.on('drag',e=>{circle&&circle.setLatLng(e.target.getLatLng())});meMk.on('dragend',e=>{const p=e.target.getLatLng();pinMoved(p.lat,p.lng)})}
   else meMk.setLatLng(ll)}
- drawRadius();const h=$('#maphint');if(h&&!LS.get('hinted',0))h.hidden=false}
+ drawRadius();const el=GM?meMk.content:meMk.getElement&&meMk.getElement();if(el)el.classList.toggle('pinned',S.pos.src!=='gps');const h=$('#maphint');if(h&&!LS.get('hinted',0))h.hidden=false}
 function drawRadius(){if(!map||!S.pos)return;const ll=LL(S.pos.lat,S.pos.lon),r=S.radius*1000;
  if(GM){if(!circle)circle=new GL.Circle({map,center:ll,radius:r,strokeColor:'#2f8fe8',strokeOpacity:.7,strokeWeight:2,fillColor:'#2f8fe8',fillOpacity:.05,clickable:false});else{circle.setCenter(ll);circle.setRadius(r)}}
  else{if(!circle)circle=L.circle(ll,{radius:r,color:'#2f8fe8',weight:2,dashArray:'6 8',fillOpacity:.05,interactive:false}).addTo(map);else{circle.setLatLng(ll);circle.setRadius(r)}}}
@@ -1076,14 +1086,14 @@ $('#zout').onclick=()=>{if(!map)return;GM?map.setZoom(map.getZoom()-1):map.zoomO
 $('#myloc').onclick=()=>locate(true);
 $('#here').onclick=()=>{const c=mapCenter();setPos({lat:c.lat,lon:c.lon,label:'Map area',src:'map'},true);reverse(c.lat,c.lon)};
 function clearRoute(){if(!routeLine)return;if(routeLine.setMap)routeLine.setMap(null);else if(routeLine.remove)routeLine.remove();routeLine=null}
-async function drawRoute(c){if(!map||!S.pos)return;clearRoute();
+async function drawRoute(c){if(!map||!S.pos)return;clearRoute();const o=S.gps||S.pos;if(!S.gps)toast('Your current location isn’t available, so the route starts from the pinned spot');
  if(GM){try{const {DirectionsService,DirectionsRenderer}=await google.maps.importLibrary('routes');
-   const res=await new DirectionsService().route({origin:{lat:S.pos.lat,lng:S.pos.lon},destination:{lat:c.lat,lng:c.lon},travelMode:'WALKING'});
+   const res=await new DirectionsService().route({origin:{lat:o.lat,lng:o.lon},destination:{lat:c.lat,lng:c.lon},travelMode:'WALKING'});
    routeLine=new DirectionsRenderer({map,directions:res,suppressMarkers:true,preserveViewport:false,polylineOptions:{strokeColor:'#2f8fe8',strokeWeight:5,strokeOpacity:.85}});
    const leg=res.routes[0]?.legs[0];if(leg)toast(`About ${leg.distance.text} on foot (${leg.duration.text}) · route shown on the map`);return}
-  catch(e){routeLine=new GL.Polyline({map,path:[{lat:S.pos.lat,lng:S.pos.lon},{lat:c.lat,lng:c.lon}],strokeColor:'#2f8fe8',strokeWeight:4,strokeOpacity:.8});return}}
- const a=[S.pos.lat,S.pos.lon],b=[c.lat,c.lon];routeLine=L.polyline([a,b],{color:'#2f8fe8',weight:5,dashArray:'2 10',lineCap:'round'}).addTo(map);
- try{const r=await fetch(`https://router.project-osrm.org/route/v1/foot/${S.pos.lon},${S.pos.lat};${c.lon},${c.lat}?overview=full&geometries=geojson`);const j=await r.json();const rt=j.routes?.[0];
+  catch(e){routeLine=new GL.Polyline({map,path:[{lat:o.lat,lng:o.lon},{lat:c.lat,lng:c.lon}],strokeColor:'#2f8fe8',strokeWeight:4,strokeOpacity:.8});return}}
+ const a=[o.lat,o.lon],b=[c.lat,c.lon];routeLine=L.polyline([a,b],{color:'#2f8fe8',weight:5,dashArray:'2 10',lineCap:'round'}).addTo(map);
+ try{const r=await fetch(`https://router.project-osrm.org/route/v1/foot/${o.lon},${o.lat};${c.lon},${c.lat}?overview=full&geometries=geojson`);const j=await r.json();const rt=j.routes?.[0];
   if(rt){routeLine.remove();routeLine=L.polyline(rt.geometry.coordinates.map(([x,y])=>[y,x]),{color:'#2f8fe8',weight:5,opacity:.85}).addTo(map);toast(`About ${(rt.distance/1000).toFixed(1)} km by road · route shown on the map`)}}catch(e){}
  map.fitBounds(routeLine.getBounds(),{padding:[40,40]})}
 /* ---- Google geocoding (place search and area name) ---- */
@@ -1097,11 +1107,11 @@ async function gReverse(lat,lon){try{const {Geocoder}=await google.maps.importLi
 /* ---------- location ---------- */
 function setPos(p,refetch=true){S.pos=p;S.widened=false;$('#loclbl').textContent=p.label;
  $('#locnote').textContent=p.src==='gps'?'Detected automatically':p.src==='pin'?'Showing a spot you pinned on the map. Tap the chip to go back to your location':'Showing a place you picked. Tap the chip to go back to your location';
- clearRoute();if(map){mapClose();previewArea(false);drawMe();fitRadius()}
+ clearRoute();if(map){mapClose();previewArea(false);drawMe();drawGps();fitRadius()}
  if(refetch)fetchCafes()}
 let watchId=null;
 function noLocation(msg){S.status='noloc';$('#loclbl').textContent='Location off';$('#locnote').textContent=msg;renderExplore();renderRails();renderHero()}
-function gotFix(g,user){const p={lat:g.coords.latitude,lon:g.coords.longitude,label:'Your location',src:'gps'};
+function gotFix(g,user){const p={lat:g.coords.latitude,lon:g.coords.longitude,label:'Your location',src:'gps'};S.gps={lat:p.lat,lon:p.lon};drawGps();
  if(S.pos&&S.pos.src==='gps'&&hav(S.pos.lat,S.pos.lon,p.lat,p.lon)<.4&&!user)return; // ignore small moves
  if(S.pos&&S.pos.src!=='gps'&&!user)return; // you picked a place: don't override it
  setPos(p);reverse(p.lat,p.lon);if(user)toast('Back to your location')}
@@ -1193,7 +1203,7 @@ const scrim=$('#scrim'),sheet=$('#sheet');let lastFocus=null,galIdx=0;
 /* Google Maps directions: the exact café coordinates (Google can match a café name to the wrong branch),
    and no start point so Google uses the person's real current location, unless they picked another spot on CafeHunt */
 function placeText(c){if(c.src==='google'&&c.addr)return c.name+', '+c.addr;const area=c.addr&&/,/.test(c.addr)?c.addr:[c.addr,S.city].filter(Boolean).join(', ');return area?c.name+', '+area:c.name}
-function originParam(){return S.pos&&S.pos.src!=='gps'?`&origin=${S.pos.lat},${S.pos.lon}`:''}
+function originParam(){return ''} // Google Maps starts from the person's real current location
 const dirURL=c=>`https://www.google.com/maps/dir/?api=1${originParam()}&destination=${c.lat},${c.lon}`;
 function openPreview(id,full=false){const c=byId[id]||(S.fav[id]&&restoreFav(S.fav[id]));if(!c)return;byId[id]=c;lastFocus=document.activeElement;const st=status(c),fav=!!S.fav[id],n=note(id),today=new Date().getDay();
  mapClose();sheet.className='sheet'+(full?' full':'');
