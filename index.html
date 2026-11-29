@@ -413,6 +413,12 @@ a.attr:hover{text-decoration:underline}
 .youdot{display:flex;align-items:center;gap:4px;pointer-events:none}
 .youdot i{width:16px;height:16px;border-radius:50%;background:#2f8fe8;border:3px solid #fff;box-shadow:0 1px 4px rgb(0 0 0/.4);flex:none}
 .youdot span{background:#fff;color:#1d4f86;font:700 11px "Plus Jakarta Sans",sans-serif;padding:1px 6px;border-radius:999px;box-shadow:0 1px 3px rgb(0 0 0/.3)}
+.fresh{font-size:13.5px;margin:10px 0 0;padding:8px 12px;border-radius:12px;background:var(--surface2);color:var(--muted)}
+.fresh.old{background:light-dark(#fff1e0,#3a2614);color:var(--accent-ink);font-weight:600}
+.oldtag{font-size:12px;font-weight:700;color:var(--accent-ink);background:light-dark(#fff1e0,#3a2614);border-radius:999px;padding:1px 8px}
+.checks{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:14px}
+.checks a{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--accent-ink);text-decoration:none;min-height:36px}
+.checks a:hover{text-decoration:underline}
 /* keyframes */
 @keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
 @keyframes rise{from{opacity:0;transform:translateY(22px)}}
@@ -821,7 +827,7 @@ function status(c){const oh=c.oh;if(!oh||oh.unknown)return{known:false,on:false,
  return{known:true,on:false,txt:'Closed',more:''}}
 
 /* ---------- OSM → café ---------- */
-function toCafe(e){const t=e.tags||{};if(!t.name)return null;const lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;if(lat==null)return null;
+function toCafe(e){const t=e.tags||{};if(!t.name)return null;if(/^(closed|off)$/i.test(t.opening_hours||'')||/yes/i.test(t.disused||'')||/yes/i.test(t.abandoned||'')||/yes/i.test(t.closed||'')||t['disused:amenity']||t['was:amenity'])return null;const lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;if(lat==null)return null;
  const id=e.type[0]+e.id,am=[];
  if(/yes|wlan|wifi|free|wireless/i.test((t.internet_access||'')+(t['internet_access:fee']==='no'?'yes':'')))am.push('wifi');
  if(t.outdoor_seating==='yes')am.push('outdoor');if(t.air_conditioning==='yes')am.push('aircon');if(t.dog==='yes')am.push('pets');
@@ -832,7 +838,7 @@ function toCafe(e){const t=e.tags||{};if(!t.name)return null;const lat=e.lat??e.
  const bits=[t.cuisine?t.cuisine.split(';')[0].replace(/_/g,' '):'Café',street?'on '+t['addr:street']:'',am.includes('wifi')?'Wi-Fi':'',am.includes('outdoor')?'outdoor seats':''].filter(Boolean);
  return{id,type:e.type,osm:e.id,name:t.name,lat,lon,oh,am,brand:t.brand||'',addr:[street,city].filter(Boolean).join(', '),
   desc:t.description||(bits[0][0].toUpperCase()+bits[0].slice(1)+(bits.length>1?' · '+bits.slice(1).join(' · '):'')),
-  website:t.website||t['contact:website']||'',phone:t.phone||t['contact:phone']||'',ts:0,rid:e.type==='node'?e.id:e.id/4,
+  website:t.website||t['contact:website']||'',phone:t.phone||t['contact:phone']||'',ts:e.timestamp?Date.parse(e.timestamp):0,chk:Date.parse(t.check_date||t['survey:date']||t['check_date:opening_hours']||'')||0,rid:e.type==='node'?e.id:e.id/4,
   detail:Object.keys(t).length,photos:osmPhotos(t),p:PALS[hash(id)%PALS.length]}}
 function osmPhotos(t){const out=[];const wc=t.wikimedia_commons||'';
  if(/^File:/i.test(wc))out.push({url:'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(wc.replace(/^File:/i,''))+'?width=800',by:'Wikimedia Commons',byUri:'https://commons.wikimedia.org/wiki/'+encodeURIComponent(wc)});
@@ -842,11 +848,11 @@ function osmPhotos(t){const out=[];const wc=t.wikimedia_commons||'';
 const cache={};
 /* remember the last few searched areas on this device so repeat visits show cafés instantly */
 function savedAreas(){return LS.get('areas',[])}
-function saveArea(rm,els,c0){try{const slim=els.filter(e=>e.tags&&e.tags.name).map(e=>({type:e.type,id:e.id,lat:e.lat,lon:e.lon,center:e.center,tags:e.tags}));
+function saveArea(rm,els,c0){try{const slim=els.filter(e=>e.tags&&e.tags.name).map(e=>({type:e.type,id:e.id,lat:e.lat,lon:e.lon,center:e.center,tags:e.tags,timestamp:e.timestamp}));
  const a=[{lat:c0.lat,lon:c0.lon,rm,t:Date.now(),els:slim},...savedAreas().filter(x=>hav(x.lat,x.lon,c0.lat,c0.lon)>.3||x.rm>rm)].slice(0,3);LS.set('areas',a)}catch(e){}}
 function findArea(rm){const now=Date.now();return savedAreas().find(x=>now-x.t<6*36e5&&x.rm>=rm&&hav(x.lat,x.lon,S.pos.lat,S.pos.lon)*1000+rm<=x.rm+150)}
 function findMem(rm){for(const k in cache){const[c,r]=k.slice(1).split('|');const[la,lo]=c.split(',').map(Number);if(k[0]===(GP?'g':'o')&&+r>=rm&&hav(la,lo,S.pos.lat,S.pos.lon)*1000+rm<=+r+150)return cache[k]}return null}
-async function fetchOSM(rm){const c0={lat:S.pos.lat,lon:S.pos.lon};const q=`[out:json][timeout:25];nw["amenity"="cafe"](around:${rm},${S.pos.lat.toFixed(5)},${S.pos.lon.toFixed(5)});out center tags 300;`;
+async function fetchOSM(rm){const c0={lat:S.pos.lat,lon:S.pos.lon};const q=`[out:json][timeout:25];nw["amenity"="cafe"](around:${rm},${S.pos.lat.toFixed(5)},${S.pos.lon.toFixed(5)});out center meta 300;`;
  /* ask every free server at once, use the first good answer, give up after 40 seconds */
  const ctrls=OVERPASS.map(()=>new AbortController()),timer=setTimeout(()=>ctrls.forEach(c=>c.abort()),40000);
  try{const els=await Promise.any(OVERPASS.map(async(url,i)=>{const r=await fetch(url+'?data='+encodeURIComponent(q),{signal:ctrls[i].signal});if(!r.ok)throw new Error(r.status);const j=await r.json();if(!j||!Array.isArray(j.elements))throw new Error('bad');return j.elements}));
@@ -951,6 +957,14 @@ function matchQ(c,q){if(!q)return true;const hay=[c.name,c.brand,c.addr,c.desc,.
 function passF(c){const f=S.f,n=note(c.id);if(f.has('open')&&!status(c).on)return false;if(f.has('study')&&!VIBES[2].test(c))return false;if(f.has('cheap')&&(n.p||c.gprice)!==1&&!VIBES[5].test(c))return false;if(f.has('wifi')&&!c.am.includes('wifi'))return false;if(f.has('outdoor')&&!c.am.includes('outdoor'))return false;if(f.has('top')&&!(n.r>=4||c.grating>=4.5))return false;if(S.vibe&&!VIBES.find(v=>v.id===S.vibe).test(c))return false;return true}
 function results(){const r=S.cafes.filter(c=>dist(c)<=S.radius&&passF(c)&&matchQ(c,S.q));return r.sort(S.f.has('top')?(a,b)=>((note(b.id).r||b.grating||0)-(note(a.id).r||a.grating||0))||dist(a)-dist(b):(a,b)=>dist(a)-dist(b))}
 
+/* ---------- how fresh is this café's information? ---------- */
+const lastUpd=c=>Math.max(c.ts||0,c.chk||0);
+const isOld=c=>c.src!=='google'&&lastUpd(c)>0&&Date.now()-lastUpd(c)>3*365*864e5;
+function freshHTML(c){if(c.src==='google')return '';const t=lastUpd(c);if(!t)return '<div class="fresh old">We don’t know when this café’s information was last checked. Check it on Google Maps before you go.</div>';
+ const d=new Date(t).toLocaleDateString('en-PH',{month:'long',year:'numeric'});
+ return isOld(c)?`<div class="fresh old">This café’s information was last updated in ${d}. It may have changed or closed, so check it on Google Maps before you go.</div>`:`<div class="fresh">Information last updated on the map in ${d}.</div>`}
+const gmSearch=c=>`https://www.google.com/maps/search/${encodeURIComponent(c.name)}/@${(+c.lat).toFixed(6)},${(+c.lon).toFixed(6)},19z`;
+const osmNote=c=>`https://www.openstreetmap.org/note/new#map=19/${(+c.lat).toFixed(6)}/${(+c.lon).toFixed(6)}`;
 /* ---------- cards ---------- */
 const rateHTML=c=>{const r=note(c.id).r;if(c.grating)return `<span class="star" title="Google rating">★<span>${c.grating.toFixed(1)}</span><span class="gcount">(${c.gcount.toLocaleString()})</span></span>`;return r?`<span class="star">★<span>${r}.0</span></span>`:`<span class="star" style="color:var(--muted)">☆<span style="color:var(--muted);font-weight:500">Not rated</span></span>`};
 const priceTxt=c=>{const p=note(c.id).p||c.gprice;return p?'₱'.repeat(p):''};
@@ -958,7 +972,7 @@ function card(c,opt={}){const st=status(c),fav=!!S.fav[c.id];return `<article cl
  <div class="media">${pic(c,0)}<span class="pill ${st.on?'':'off'} ${st.known?'':'unk'}"><i></i>${st.known?st.txt:'Hours?'}</span>${opt.isNew?`<span class="pill new">New</span>`:''}
  <button class="heart press" data-fav="${c.id}" aria-pressed="${fav}" aria-label="${fav?'Remove from':'Save to'} favorites">${ic('heart')}</button></div>
  <div class="cbody"><div class="cname">${esc(c.name)}</div>
- <div class="meta">${rateHTML(c)}<span>${fmtD(dist(c))}</span>${priceTxt(c)?`<span>${priceTxt(c)}</span>`:''}${st.known?`<span class="st ${st.on?'on':'off'}">${st.more}</span>`:''}</div>
+ <div class="meta">${rateHTML(c)}<span>${fmtD(dist(c))}</span>${priceTxt(c)?`<span>${priceTxt(c)}</span>`:''}${st.known?`<span class="st ${st.on?'on':'off'}">${st.more}</span>`:''}${isOld(c)?'<span class="oldtag">Old info</span>':''}</div>
  <p class="desc">${esc(c.desc)}</p></div></article>`}
 const skel=()=>`<div class="card skel" aria-hidden="true"><div class="media"></div><div class="cbody"><div class="ln" style="width:70%"></div><div class="ln" style="width:45%"></div><div class="ln"></div></div></div>`;
 
@@ -1203,8 +1217,8 @@ const scrim=$('#scrim'),sheet=$('#sheet');let lastFocus=null,galIdx=0;
 /* Google Maps directions: the exact café coordinates (Google can match a café name to the wrong branch),
    and no start point so Google uses the person's real current location, unless they picked another spot on CafeHunt */
 function placeText(c){if(c.src==='google'&&c.addr)return c.name+', '+c.addr;const area=c.addr&&/,/.test(c.addr)?c.addr:[c.addr,S.city].filter(Boolean).join(', ');return area?c.name+', '+area:c.name}
-function originParam(){return ''} // Google Maps starts from the person's real current location
-const dirURL=c=>`https://www.google.com/maps/dir/?api=1${originParam()}&destination=${c.lat},${c.lon}`;
+function originParam(){return S.gps?`&origin=${S.gps.lat.toFixed(6)},${S.gps.lon.toFixed(6)}`:''} // the real GPS position CafeHunt detected (Google's own guess can be wrong, e.g. with a VPN)
+const dirURL=c=>`https://www.google.com/maps/dir/?api=1${originParam()}&destination=${(+c.lat).toFixed(6)},${(+c.lon).toFixed(6)}`;
 function openPreview(id,full=false){const c=byId[id]||(S.fav[id]&&restoreFav(S.fav[id]));if(!c)return;byId[id]=c;lastFocus=document.activeElement;const st=status(c),fav=!!S.fav[id],n=note(id),today=new Date().getDay();
  mapClose();sheet.className='sheet'+(full?' full':'');
  const hours=c.oh?.week?[1,2,3,4,5,6,0].map(d=>`<li class="${d===today?'today':''}"><span>${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d]}${d===today?' (today)':''}</span><span>${c.oh.week[d]===null?'—':c.oh.week[d].length?c.oh.week[d].map(([o,x])=>fmtT(o)+' – '+fmtT(x)).join(', '):'Closed'}</span></li>`).join(''):c.oh?.always?'<li><span>Every day</span><span>24 hours</span></li>':c.oh?`<li><span>${esc(c.oh.raw)}</span></li>`:'<li><span class="muted">Not listed on the map</span></li>';
@@ -1215,12 +1229,14 @@ function openPreview(id,full=false){const c=byId[id]||(S.fav[id]&&restoreFav(S.f
  <div class="sbody"><h3 id="sname">${esc(c.name)}</h3>
  <div class="meta">${rateHTML(c)}<span><b>${fmtD(dist(c))}</b> away</span><span>${(n.p||c.gprice)?'₱'.repeat(n.p||c.gprice)+' · '+['','Budget','Mid-range','Pricier'][n.p||c.gprice]:'Price not set'}</span>${c.temp?'<span class="st off">Temporarily closed</span>':''}</div>
  <div class="meta" style="margin-top:4px"><span class="st ${st.on?'on':'off'}">${st.txt}${st.more?' · '+st.more:''}</span>${c.addr?`<span>${esc(c.addr)}</span>`:''}</div>
+ ${freshHTML(c)}
  <p>${esc(c.desc)}</p>
  <div class="acts">
   ${full?'':`<button class="btn dark press wide" data-full="${c.id}">View Full Details</button>`}
   <a class="btn pri press" href="${dirURL(c)}" target="_blank" rel="noopener" data-dir="${c.id}">${ic('route')} Get Directions</a>
   <button class="btn press" data-fav="${c.id}" data-lbl aria-pressed="${fav}">${ic('heart')}<span> ${fav?'Saved':'Save to Favorites'}</span></button>
  </div>
+ ${c.src==='google'?'':`<div class="checks"><a href="${gmSearch(c)}" target="_blank" rel="noopener">${ic('search','width:16px;height:16px')}Check on Google Maps</a><a href="${osmNote(c)}" target="_blank" rel="noopener">${ic('info','width:16px;height:16px')}Closed or wrong? Report a change</a></div>`}
  ${full?`<div class="detail">
   <div><h4>Amenities</h4><div class="am">${c.am.length?c.am.map(k=>`<span>${AM[k]}</span>`).join(''):'<span>None listed yet</span>'}</div>
   <h4 style="margin-top:16px">Your rating</h4><div class="rate" role="group" aria-label="Your rating">${[1,2,3,4,5].map(i=>`<button class="press" data-rate="${i}" aria-pressed="${(n.r||0)>=i}" aria-label="${i} star${i>1?'s':''}">★</button>`).join('')}</div>
@@ -1249,7 +1265,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&scrim.classList.con
 
 /* explain the Google Maps label before it opens */
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="https://www.google.com/maps/dir"]');if(!a)return;const c=byId[a.dataset.dir||a.dataset.go];
- setTimeout(()=>toast(c?`Opening Google Maps. The red pin is ${c.name}'s exact spot, even if Google labels it with a nearby building's name.`:'Opening your café hop route in Google Maps. Each stop is pinned at the café\'s exact spot.'),c&&a.dataset.dir?2600:0)});
+ setTimeout(()=>toast(c?`Opening Google Maps from your current location. The red pin is ${c.name}'s exact spot; Google may label it with a neighboring shop's name.`:'Opening your café hop route in Google Maps. Each stop is pinned at the café\'s exact spot.'),c&&a.dataset.dir?2600:0)});
 /* ---------- toast ---------- */
 function toast(msg,action){const t=document.createElement('div');t.className='toast';t.innerHTML=`<span>${esc(msg)}</span>${action?`<button>${esc(action.label)}</button>`:''}`;
  const kill=()=>{t.classList.add('out');setTimeout(()=>t.remove(),200)};if(action)t.querySelector('button').onclick=()=>{kill();action.fn()};
